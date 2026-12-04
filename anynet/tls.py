@@ -279,7 +279,9 @@ class TLSClient:
         return address
     
     def remote_certificate(self) -> TLSCertificate | None:
-        cert = self._stream.extra(anyio.streams.tls.TLSAttribute.peer_certificate_binary, None)
+        cert = self._stream.extra(
+            anyio.streams.tls.TLSAttribute.peer_certificate_binary, None
+        )
         if cert:
             return TLSCertificate.parse(cert, TYPE_DER)
         return None
@@ -329,7 +331,8 @@ async def serve(
             if context:
                 try:
                     stream = await anyio.streams.tls.TLSStream.wrap(
-                        stream, ssl_context=context.get(True), standard_compatible=False
+                        stream, ssl_context=context.get(True),
+                        standard_compatible=False
                     )
                 except util.StreamError:
                     logger.warning("Failed to accept TLS handshake")
@@ -343,7 +346,9 @@ async def serve(
         host = util.local_address()
     
     logger.info("Starting TCP/TLS server at %s:%i", host, port)
-    async with await anyio.create_tcp_listener(local_host=host, local_port=port) as listener:
+    async with await anyio.create_tcp_listener(
+        local_host=host, local_port=port
+    ) as listener:
         async with util.create_task_group() as group:
             group.start_soon(listener.serve, handle)
             yield

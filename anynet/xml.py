@@ -208,7 +208,8 @@ class XMLParser:
         name = self._parse_name(stream)
         if name != tree.name:
             raise ValueError(
-                f"Closing tag has unexpected name: '{name}' (expected '{tree.name}')"
+                f"Closing tag has unexpected name: '{name}' "
+                f"(expected '{tree.name}')"
             )
             
         stream.skip_whitespace()

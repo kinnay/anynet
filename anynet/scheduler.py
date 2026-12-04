@@ -40,7 +40,9 @@ class Scheduler:
             if deadline <= current:
                 del self._events[handle]
                 if repeat is not None:
-                    self._events[handle] = (deadline + repeat, repeat, function, args)
+                    self._events[handle] = (
+                        deadline + repeat, repeat, function, args
+                    )
                 self._group.start_soon(function, *args)
         
         timeouts = [event[0] - current for event in self._events.values()]

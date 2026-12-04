@@ -107,7 +107,9 @@ class WSPacketClient:
         
         response = await self.client.request(request)
         if response.status_code != 101:
-            raise WSError(f"WS server replied with status code {response.status_code}")
+            raise WSError(
+                f"WS server replied with status code {response.status_code}"
+            )
         
         if "Sec-WebSocket-Accept" not in response.headers:
             raise WSError("Sec-WebSocket-Accept header is missing")
@@ -188,7 +190,9 @@ class WSPacketClient:
             await self.packets.put(packet)
     
     async def send(self, opcode, payload=b""):
-        logger.debug("Sending WS packet: <opcode=%i length=%i>", opcode, len(payload))
+        logger.debug(
+            "Sending WS packet: <opcode=%i length=%i>", opcode, len(payload)
+        )
         
         data = bytes([0x80 | opcode])
         
@@ -344,7 +348,9 @@ async def connect(url, context=None, *, protocols=None, disconnect_timeout=None)
     logger.debug("WS client is closed")
 
 @contextlib.asynccontextmanager
-async def route(handler, router, path, *, protocol=None, disconnect_timeout=None):
+async def route(
+    handler, router, path, *, protocol=None, disconnect_timeout=None
+):
     async def process(client):
         async with util.create_task_group() as group:
             async with WebSocketClient(client, group) as client:
@@ -368,7 +374,13 @@ async def route(handler, router, path, *, protocol=None, disconnect_timeout=None
     logger.info("WS server is closed")
 
 @contextlib.asynccontextmanager
-async def serve(handler, host="", port=0, context=None, *, path="/", protocol=None, disconnect_timeout=None):
+async def serve(
+    handler, host="", port=0, context=None, *, path="/", protocol=None,
+    disconnect_timeout=None
+):
     async with http.serve_router(host, port, context) as router:
-        async with route(handler, router, path, protocol=protocol, disconnect_timeout=disconnect_timeout):
+        async with route(
+            handler, router, path, protocol=protocol,
+            disconnect_timeout=disconnect_timeout
+        ):
             yield
