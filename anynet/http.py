@@ -182,7 +182,7 @@ def parseheader(header: str) -> tuple[str, dict[str, str]]:
 class HTTPMessage:
     version: str
 
-    headers: MutableMapping[str, str]
+    headers: CIMultiDict[str]
     body: bytes
 
     rawform: MutableMapping[str, str | None] | None

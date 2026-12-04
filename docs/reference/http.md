@@ -78,8 +78,8 @@ When an HTTP message is parsed, the `body` attribute is always filled in. The ot
 <code>**version**: str = "HTTP/1.1"</code><br>
 <span class="docs">The version of the HTTP message. Only `HTTP/1.1` is supported.</span>
 
-<code>**headers**: MutableMapping[str, str] = {}</code><br>
-<span class="docs">The HTTP headers. This is generally a case insensitive dictionary (CIMultiDict).</span>
+<code>**headers**: CIMultiDict[str] = {}</code><br>
+<span class="docs">The HTTP headers.</span>
 
 <code>**body**: bytes = ""</code><br>
 <span class="docs">The raw body of the HTTP message. The `Content-Type` defaults to `application/octet-stream`.</span>
