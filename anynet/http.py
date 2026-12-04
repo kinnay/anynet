@@ -95,7 +95,8 @@ class HTTPResponseError(HTTPError):
         self.response = response
     
     def __str__(self):
-        return "HTTP request failed: %i (%s)" %(self.response.status_code, self.response.status_name)
+        return f"HTTP request failed: {self.response.status_code} " \
+            f"({self.response.status_name})"
 
 
 def parse_date(text):
@@ -126,7 +127,7 @@ def formencode(data, url=True):
             if url:
                 key = urlencode(str(key))
                 value = urlencode(str(value))
-            fields.append("%s=%s" %(key, value))
+            fields.append(f"{key}={value}")
     return "&".join(fields)
 
 def formdecode(data, url=True):
@@ -228,7 +229,7 @@ class HTTPMessage:
             try:
                 self.xml = xml.parse(self.text)
             except ValueError as e:
-                logger.warning("Failed to decode XML body: %s" %e)
+                logger.warning(f"Failed to decode XML body: {e}")
         
         if type.startswith("multipart/form-data"):
             if "boundary" not in param:
@@ -237,7 +238,7 @@ class HTTPMessage:
             self.files = self.parse_files(self.body)
     
     def parse_files(self, data):
-        split = b"--%s" %self.boundary.encode()
+        split = f"--{self.boundary}".encode()
         parts = data.split(split)
         
         if parts[-1] != b"--\r\n" or parts[0] != b"":
@@ -305,16 +306,16 @@ class HTTPMessage:
         elif self.files is not None:
             if "Content-Type" not in self.headers:
                 self.headers["Content-Type"] = "multipart/form-data"
-            self.headers["Content-Type"] += "; boundary=%s" %self.boundary
+            self.headers["Content-Type"] += f"; boundary={self.boundary}"
             
             text = None
             body = b""
             for name, data in self.files.items():
                 name = name.replace('"', '\\"')
-                body += b"--%s\r\n" %self.boundary.encode()
-                body += b"Content-Disposition: form-data; name=\"%s\"\r\n\r\n" %name.encode()
+                body += f"--{self.boundary}\r\n".encode()
+                body += f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
                 body += data + b"\r\n"
-            body += b"--%s--\r\n" %self.boundary.encode()
+            body += f"--{self.boundary}--\r\n".encode()
         
         if text is not None:
             if "Content-Type" not in self.headers:
@@ -327,21 +328,23 @@ class HTTPMessage:
         if self.is_chunked():
             if not body:
                 return b"0\r\n\r\n"
-            return b"%x\r\n" %len(body) + body + b"\r\n0\r\n\r\n"
+            return f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n\r\n"
         else:
             if body:
                 self.headers["Content-Length"] = len(body)
             return body
     
     def encode_start_line(self):
-        raise NotImplementedError("%s.encode_start_line" %self.__class__.__name__)
+        raise NotImplementedError(
+            f"{self.__class__.__name__}.encode_start_line"
+        )
     
     def encode_headers(self):
         self.encode_body()
         
         lines = [self.encode_start_line()]
         for key, value in self.headers.items():
-            lines.append("%s: %s" %(key, value))
+            lines.append(f"{key}: {value}")
         
         text = "\r\n".join(lines) + "\r\n\r\n"
         return text.encode()
@@ -379,7 +382,7 @@ class HTTPRequest(HTTPMessage):
         path = self.path
         if self.params is not None:
             path += "?" + formencode(self.params)
-        return "%s %s %s" %(self.method, path, self.version)
+        return f"{self.method} {path} {self.version}"
     
     def parse_start_line(self, line):
         fields = line.split(maxsplit=2)
@@ -451,7 +454,7 @@ class HTTPResponse(HTTPMessage):
             raise HTTPResponseError(self)
         
     def encode_start_line(self):
-        return "%s %i %s" %(self.version, self.status_code, self.status_name)
+        return f"{self.version} {self.status_code} {self.status_name}"
         
     def parse_start_line(self, line):
         fields = line.split(maxsplit=2)
@@ -737,7 +740,7 @@ class HTTPRouter:
     
     async def handle(self, client, request):
         if request.path not in self.routes:
-            logger.warning("HTTP router received unmapped request: %s" %request.path)
+            logger.warning("HTTP router received unmapped request: %s", request.path)
             return HTTPResponse(404)
         
         handler = self.routes[request.path]
@@ -754,7 +757,7 @@ async def connect(url, context=None):
         if context is None:
             context = tls.TLSContext()
     elif scheme is not None:
-        raise ValueError("Invalid HTTP url scheme: %s" %scheme)
+        raise ValueError(f"Invalid HTTP url scheme: {scheme}")
     
     if path is not None:
         raise ValueError("URL must not contain a path")

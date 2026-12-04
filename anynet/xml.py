@@ -112,9 +112,9 @@ class XMLTree:
         return node
     
     def encode(self) -> str:
-        data = "<%s" %self.name
+        data = f"<{self.name}"
         for name, value in self.attrs.items():
-            data += ' %s="%s"' %(name, encode_entities(value))
+            data += f' {name}="{encode_entities(value)}"'
         data += ">"
         
         for child in self.children:
@@ -122,7 +122,7 @@ class XMLTree:
 
         data += encode_entities(str(self.text))
         
-        data += "</%s>" %self.name
+        data += f"</{self.name}>"
         return data
         
         
@@ -208,7 +208,7 @@ class XMLParser:
         name = self._parse_name(stream)
         if name != tree.name:
             raise ValueError(
-                "Closing tag has unexpected name: '%s' (expected '%s')" %(name, tree.name)
+                f"Closing tag has unexpected name: '{name}' (expected '{tree.name}')"
             )
             
         stream.skip_whitespace()
@@ -220,7 +220,7 @@ class XMLParser:
     def _parse_fixed_attribute(self, stream: TextStream, attr: str) -> str:
         name, value = self._parse_attribute(stream)
         if name != attr:
-            raise ValueError("Expected '%s' attribute, not '%s'" %(attr, name))
+            raise ValueError(f"Expected '{attr}' attribute, not '{name}'")
         return value
         
     def _parse_attribute(self, stream: TextStream) -> tuple[str, str]:

@@ -71,7 +71,7 @@ def make_url(
         url += scheme + "://"
     url += host
     if port is not None:
-        url += ":%i" %port
+        url += f":{port}"
     if path is not None:
         if not path.startswith("/"):
             raise ValueError("Path must start with '/'")
@@ -83,7 +83,7 @@ def catch() -> Generator[None]:
     try:
         yield
     except Exception as e:
-        logger.warning("An exception has occurred: %s" %e)
+        logger.warning(f"An exception has occurred: {e}")
 
 @contextlib.asynccontextmanager
 async def create_task_group() -> AsyncGenerator[anyio.abc.TaskGroup]:

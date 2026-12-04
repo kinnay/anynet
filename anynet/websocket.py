@@ -51,7 +51,7 @@ def check_handshake(request, protocol):
 def accept_handshake(request, protocol):
     status = check_handshake(request, protocol)
     if status != 101:
-        logger.info("WS handshake error: %i" %status)
+        logger.info("WS handshake error: %i", status)
         return http.HTTPResponse(status)
         
     accept = calculate_key_hash(request.headers["Sec-WebSocket-Key"])
@@ -107,7 +107,7 @@ class WSPacketClient:
         
         response = await self.client.request(request)
         if response.status_code != 101:
-            raise WSError("WS server replied with status code %i" %response.status_code)
+            raise WSError(f"WS server replied with status code {response.status_code}")
         
         if "Sec-WebSocket-Accept" not in response.headers:
             raise WSError("Sec-WebSocket-Accept header is missing")
@@ -188,7 +188,7 @@ class WSPacketClient:
             await self.packets.put(packet)
     
     async def send(self, opcode, payload=b""):
-        logger.debug("Sending WS packet: <opcode=%i length=%i>" %(opcode, len(payload)))
+        logger.debug("Sending WS packet: <opcode=%i length=%i>", opcode, len(payload))
         
         data = bytes([0x80 | opcode])
         
@@ -270,7 +270,7 @@ class WebSocketClient:
                 await self.client.send(OPCODE_DISCONNECT)
             await self.close()
         else:
-            raise ValueError("WS packet has unknown opcode: %i" %opcode)
+            raise ValueError(f"WS packet has unknown opcode: {opcode}")
     
     async def cleanup(self):
         self.state = STATE_DISCONNECTED
@@ -327,7 +327,7 @@ async def connect(url, context=None, *, protocols=None, disconnect_timeout=None)
         if context is None:
             context = tls.TLSContext()
     elif scheme is not None:
-        raise ValueError("Invalid WS url scheme: %s" %scheme)
+        raise ValueError(f"Invalid WS url scheme: {scheme}")
     
     if path is None:
         path = "/"
@@ -362,7 +362,7 @@ async def route(handler, router, path, *, protocol=None, disconnect_timeout=None
             response.upgrade = lambda: process(client)
         return response
     
-    logger.info("Routing WS server at %s" %path)
+    logger.info("Routing WS server at %s", path)
     with router.route(path, handle):
         yield
     logger.info("WS server is closed")
