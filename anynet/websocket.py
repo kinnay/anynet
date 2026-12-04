@@ -1,11 +1,15 @@
 
 from anynet import tls, http, util, queue
-import contextlib
-import secrets
-import hashlib
-import base64
-import struct
+from dataclasses import dataclass
+from typing import AsyncGenerator, Awaitable, Callable
+
 import anyio
+import anyio.abc
+import base64
+import contextlib
+import hashlib
+import secrets
+import struct
 
 import logging
 logger = logging.getLogger(__name__)
@@ -23,15 +27,15 @@ STATE_DISCONNECTING = 1
 STATE_DISCONNECTED = 2
 
 
-def apply_mask(data, key):
+def apply_mask(data: bytes, key: bytes) -> bytes:
     return bytes([data[i] ^ key[i % 4] for i in range(len(data))])
 
-def calculate_key_hash(key):
+def calculate_key_hash(key: str) -> str:
     string = key.encode("ascii") + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     hash = hashlib.sha1(string).digest()
     return base64.b64encode(hash).decode()
 
-def check_handshake(request, protocol):
+def check_handshake(request: http.HTTPRequest, protocol: str | None) -> int:
     if request.method != "GET": return 405
     
     if request.headers.get("Connection", "").lower() != "upgrade": return 400
@@ -48,7 +52,9 @@ def check_handshake(request, protocol):
             return 400
     return 101
 
-def accept_handshake(request, protocol):
+def accept_handshake(
+    request: http.HTTPRequest, protocol: str | None
+) -> http.HTTPResponse:
     status = check_handshake(request, protocol)
     if status != 101:
         logger.info("WS handshake error: %i", status)
@@ -70,26 +76,39 @@ def accept_handshake(request, protocol):
 class WSError(Exception): pass
 
 
+@dataclass
 class WSPacket:
-    def __init__(self, opcode, payload=b""):
-        self.opcode = opcode
-        self.payload = payload
+    opcode: int
+    payload: bytes = b""
 
 
 class WSPacketClient:
-    def __init__(self, client, group):
+    client: http.HTTPClient
+    group: anyio.abc.TaskGroup
+
+    packets: queue.Queue
+
+    buffer: bytes
+    fragments: bytes
+    message_type: int | None
+
+    server_mode: bool
+
+    def __init__(self, client: http.HTTPClient, group: anyio.abc.TaskGroup):
         self.client = client
         self.group = group
     
         self.packets = queue.create()
         
         self.buffer = b""
-        self.fragments = None
+        self.fragments = b""
         self.message_type = None # For continuation frames
         
         self.server_mode = False
     
-    async def start_client(self, host, path, protocols):
+    async def start_client(
+        self, host: str, path: str, protocols: list[str]
+    ) -> None:
         logger.debug("Performing WS handshake")
         
         self.server_mode = False
@@ -101,7 +120,7 @@ class WSPacketClient:
         request.headers["Upgrade"] = "websocket"
         request.headers["Connection"] = "upgrade"
         request.headers["Sec-WebSocket-Key"] = key
-        request.headers["Sec-WebSocket-Version"] = 13
+        request.headers["Sec-WebSocket-Version"] = "13"
         if protocols is not None:
             request.headers["Sec-WebSocket-Protocol"] = ", ".join(protocols)
         
@@ -119,12 +138,12 @@ class WSPacketClient:
         logger.debug("WS handshake succeeded")
         self.group.start_soon(self.process)
         
-    async def start_server(self):
+    async def start_server(self) -> None:
         self.server_mode = True
         
         self.group.start_soon(self.process)
     
-    async def process(self):
+    async def process(self) -> None:
         while True:
             await self.process_buffer()
             try:
@@ -133,12 +152,12 @@ class WSPacketClient:
                 logger.debug("WS: underlying connection was closed")
                 await self.cleanup()
                 return
-            
-    async def process_buffer(self):
+     
+    async def process_buffer(self) -> None:
         while self.buffer:
             if len(self.buffer) < 2: return
             
-            fin = self.buffer[0] >> 7
+            fin = bool(self.buffer[0] >> 7)
             opcode = self.buffer[0] & 0xF
             mask = self.buffer[1] >> 7
             size = self.buffer[1] & 0x7F
@@ -166,7 +185,9 @@ class WSPacketClient:
             
             await self.process_packet(opcode, payload, fin)
             
-    async def process_packet(self, opcode, payload, fin):
+    async def process_packet(
+        self, opcode: int, payload: bytes, fin: bool
+    ) -> None:
         if opcode in [OPCODE_TEXT, OPCODE_BINARY, OPCODE_CONTINUE]:
             if opcode in [OPCODE_TEXT, OPCODE_BINARY]:
                 if self.message_type is not None:
@@ -181,7 +202,7 @@ class WSPacketClient:
             if fin:
                 packet = WSPacket(self.message_type, self.fragments)
                 self.message_type = None
-                self.fragments = None
+                self.fragments = b""
                 await self.packets.put(packet)
         else:
             if not fin:
@@ -189,7 +210,7 @@ class WSPacketClient:
             packet = WSPacket(opcode, payload)
             await self.packets.put(packet)
     
-    async def send(self, opcode, payload=b""):
+    async def send(self, opcode: int, payload: bytes = b"") -> None:
         logger.debug(
             "Sending WS packet: <opcode=%i length=%i>", opcode, len(payload)
         )
@@ -207,29 +228,44 @@ class WSPacketClient:
             data += struct.pack(">BQ", mask | 0x7F, length)
             
         if not self.server_mode:
-            mask = secrets.token_bytes(4)
-            payload = mask + apply_mask(payload, mask)
+            key = secrets.token_bytes(4)
+            payload = key + apply_mask(payload, key)
         data += payload
 
         await self.client.send(data)
         
-    async def recv(self):
+    async def recv(self) -> WSPacket:
         return await self.packets.get()
     
-    async def cleanup(self):
+    async def cleanup(self) -> None:
         await self.packets.eof()
     
-    async def close(self):
+    async def close(self) -> None:
         await self.client.close()
         await self.cleanup()
     
-    def local_address(self): return self.client.local_address()
-    def remote_address(self): return self.client.remote_address()
-    def remote_certificate(self): return self.client.remote_certificate()
+    def local_address(self) -> tuple[str, int]:
+        return self.client.local_address()
+    
+    def remote_address(self) -> tuple[str, int]:
+        return self.client.remote_address()
+
+    def remote_certificate(self) -> tls.TLSCertificate | None:
+        return self.client.remote_certificate()
 
 
 class WebSocketClient:
-    def __init__(self, client, group):
+    client: WSPacketClient
+    group: anyio.abc.TaskGroup
+
+    binary_packets: queue.Queue
+    text_packets: queue.Queue
+
+    close_event: anyio.abc.Event
+
+    state: int
+
+    def __init__(self, client: http.HTTPClient, group: anyio.abc.TaskGroup):
         self.client = WSPacketClient(client, group)
         self.group = group
         
@@ -244,15 +280,17 @@ class WebSocketClient:
     async def __aexit__(self, typ, exc, tb):
         await self.cleanup()
     
-    async def start_client(self, host, path, protocols):
+    async def start_client(
+        self, host: str, path: str, protocols: list[str]
+    ) -> None:
         await self.client.start_client(host, path, protocols)
         self.group.start_soon(self.process)
     
-    async def start_server(self):
+    async def start_server(self) -> None:
         await self.client.start_server()
         self.group.start_soon(self.process)
         
-    async def process(self):
+    async def process(self) -> None:
         while self.state != STATE_DISCONNECTED:
             try:
                 packet = await self.client.recv()
@@ -261,7 +299,7 @@ class WebSocketClient:
                 return
             await self.process_packet(packet.opcode, packet.payload)
     
-    async def process_packet(self, opcode, payload):
+    async def process_packet(self, opcode: int, payload: bytes) -> None:
         if opcode == OPCODE_BINARY:
             await self.binary_packets.put(payload)
         elif opcode == OPCODE_TEXT:
@@ -276,17 +314,17 @@ class WebSocketClient:
         else:
             raise ValueError(f"WS packet has unknown opcode: {opcode}")
     
-    async def cleanup(self):
+    async def cleanup(self) -> None:
         self.state = STATE_DISCONNECTED
         self.close_event.set()
         await self.binary_packets.eof()
         await self.text_packets.eof()
     
-    async def close(self):
+    async def close(self) -> None:
         await self.cleanup()
         await self.client.close()
     
-    async def disconnect(self):
+    async def disconnect(self) -> None:
         if self.state != STATE_CONNECTED: return
         
         try:
@@ -299,28 +337,37 @@ class WebSocketClient:
         finally:
             await self.close()
     
-    async def send(self, data):
+    async def send(self, data: bytes) -> None:
         if self.state != STATE_CONNECTED:
             raise anyio.ClosedResourceError("WS connection is closed")
         await self.client.send(OPCODE_BINARY, data)
     
-    async def send_text(self, text):
+    async def send_text(self, text: str) -> None:
         if self.state != STATE_CONNECTED:
             raise anyio.ClosedResourceError("WS connection is closed")
         await self.client.send(OPCODE_TEXT, text.encode())
 
-    async def recv(self):
+    async def recv(self) -> bytes:
         return await self.binary_packets.get()
-    async def recv_text(self):
+    
+    async def recv_text(self) -> str:
         return await self.text_packets.get()
     
-    def local_address(self): return self.client.local_address()
-    def remote_address(self): return self.client.remote_address()
-    def remote_certificate(self): return self.client.remote_certificate()
+    def local_address(self) -> tuple[str, int]:
+        return self.client.local_address()
+
+    def remote_address(self) -> tuple[str, int]:
+        return self.client.remote_address()
+
+    def remote_certificate(self) -> tls.TLSCertificate | None:
+        return self.client.remote_certificate()
 
 
 @contextlib.asynccontextmanager
-async def connect(url, context=None, *, protocols=None, disconnect_timeout=None):
+async def connect(
+    url: str, context: tls.TLSContext | None = None, *,
+    protocols: list[str] | None = None, disconnect_timeout: float | None = None
+) -> AsyncGenerator[WebSocketClient]:
     logger.debug("Connecting WS client to %s", url)
     
     scheme, host, port, path = util.parse_url(url)
@@ -349,17 +396,23 @@ async def connect(url, context=None, *, protocols=None, disconnect_timeout=None)
 
 @contextlib.asynccontextmanager
 async def route(
-    handler, router, path, *, protocol=None, disconnect_timeout=None
-):
-    async def process(client):
+    handler: Callable[[WebSocketClient], Awaitable[None]],
+    router: http.HTTPRouter,
+    path: str, *,
+    protocol: str | None = None,
+    disconnect_timeout: float | None = None
+) -> AsyncGenerator[None]:
+    async def process(http_client: http.HTTPClient) -> None:
         async with util.create_task_group() as group:
-            async with WebSocketClient(client, group) as client:
-                await client.start_server()
-                await handler(client)
+            async with WebSocketClient(http_client, group) as ws_client:
+                await ws_client.start_server()
+                await handler(ws_client)
                 with anyio.move_on_after(disconnect_timeout):
-                    await client.disconnect()
+                    await ws_client.disconnect()
     
-    async def handle(client, request):
+    async def handle(
+        client: http.HTTPClient, request: http.HTTPRequest
+    ) -> http.HTTPResponse:
         host, port = client.remote_address()
         logger.debug("New WS connection: %s:%i", host, port)
         
@@ -375,8 +428,12 @@ async def route(
 
 @contextlib.asynccontextmanager
 async def serve(
-    handler, host="", port=0, context=None, *, path="/", protocol=None,
-    disconnect_timeout=None
+    handler: Callable[[WebSocketClient], Awaitable[None]],
+    host: str = "", port: int = 0, context: tls.TLSContext | None = None,
+    *,
+    path: str = "/",
+    protocol: str | None = None,
+    disconnect_timeout: float | None = None
 ):
     async with http.serve_router(host, port, context) as router:
         async with route(

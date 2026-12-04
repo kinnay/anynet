@@ -78,8 +78,8 @@ When an HTTP message is parsed, the `body` attribute is always filled in. The ot
 <code>**version**: str = "HTTP/1.1"</code><br>
 <span class="docs">The version of the HTTP message. Only `HTTP/1.1` is supported.</span>
 
-<code>**headers**: CIMultiDict[str, str] = {}</code><br>
-<span class="docs">The HTTP headers (case insensitive dictionary).</span>
+<code>**headers**: MutableMapping[str, str] = {}</code><br>
+<span class="docs">The HTTP headers. This is generally a case insensitive dictionary (CIMultiDict).</span>
 
 <code>**body**: bytes = ""</code><br>
 <span class="docs">The raw body of the HTTP message. The `Content-Type` defaults to `application/octet-stream`.</span>
@@ -87,19 +87,19 @@ When an HTTP message is parsed, the `body` attribute is always filled in. The ot
 <code>**text**: str = None</code><br>
 <span class="docs">The decoded body of the HTTP message, if applicable. The `Content-Type` defaults to `text/plain`.</span>
 
-<code>**form**: MultiDict[str, str] = None</code><br>
+<code>**form**: MutableMapping[str, str] = None</code><br>
 <span class="docs">The form parameters in the body. The parameters are url-encoded automatically. The `Content-Type` defaults to `application/x-www-form-urlencoded`.</span>
 
-<code>**rawform**: MultiDict[str, str] = None</code><br>
+<code>**rawform**: MutableMapping[str, str] = None</code><br>
 <span class="docs">The form parameters in the body. The difference with the `form` attribute is that the names and values are *not* url-encoded automatically. The `Content-Type` defaults to `application/x-www-form-urlencoded`.</span>
 
-<code>**json**: dict = None</code><br>
+<code>**json**: Any = None</code><br>
 <span class="docs">The JSON body. The `Content-Type` defaults to `application/json`.</span>
 
 <code>**xml**: [XMLTree](xml.md#xmltree) = None</code><br>
 <span class="docs">An [XMLTree](xml.md#xmltree) that represents the body. The `Content-Type` defaults to `application/xml`.</span>
 
-<code>**files**: MultiDict[str, bytes] = None</code><br>
+<code>**files**: MutableMapping[str, bytes] = None</code><br>
 <span class="docs">A list of binary files. The `Content-Type` defaults to `multipart/form-data`.</span>
 
 <code>**boundary**: str = "--------BOUNDARY--------"</code><br>

@@ -1,6 +1,8 @@
 
 from anynet import tls, util, xml
 from multidict import MultiDict, CIMultiDict
+from typing import \
+    Any, AsyncGenerator, Awaitable, Callable, Mapping, MutableMapping, Self
 
 import contextlib
 import datetime
@@ -9,6 +11,10 @@ import urllib.parse
 
 import logging
 logger = logging.getLogger(__name__)
+
+
+type HTTPRequestCallback = \
+    Callable[[HTTPClient, HTTPRequest], Awaitable[HTTPResponse]]
 
 
 STATUS_NAMES = {
@@ -91,32 +97,36 @@ TEXT_TYPES = [
 class HTTPError(Exception): pass
 
 class HTTPResponseError(HTTPError):
-    def __init__(self, response):
+    response: "HTTPResponse"
+
+    def __init__(self, response: "HTTPResponse"):
         self.response = response
     
-    def __str__(self):
-        return f"HTTP request failed: {self.response.status_code} " \
+    def __str__(self) -> str:
+        return \
+            f"HTTP request failed: {self.response.status_code} " \
             f"({self.response.status_name})"
 
 
-def parse_date(text):
+def parse_date(text: str) -> datetime.datetime:
     dt = datetime.datetime.strptime(text, "%a, %d %b %Y %H:%M:%S GMT")
     return dt.replace(tzinfo=datetime.timezone.utc)
 
-def format_date(date):
+def format_date(date: datetime.datetime) -> str:
     date = date.astimezone(datetime.timezone.utc)
     return date.strftime("%a, %d %b %Y %H:%M:%S GMT")
 
-def current_date():
+def current_date() -> str:
     return format_date(datetime.datetime.now())
 
 
-def urlencode(data):
+def urlencode(data: str) -> str:
     return urllib.parse.quote(data)
-def urldecode(data):
+
+def urldecode(data: str) -> str:
     return urllib.parse.unquote(data)
 
-def formencode(data, url=True):
+def formencode(data: Mapping[str, str | None], url: bool = True) -> str:
     fields = []
     for key, value in data.items():
         if value is None:
@@ -130,10 +140,10 @@ def formencode(data, url=True):
             fields.append(f"{key}={value}")
     return "&".join(fields)
 
-def formdecode(data, url=True):
+def formdecode(data: str, url: bool = True) -> MultiDict[str | None]:
     if not data: return MultiDict()
     
-    fields = MultiDict()
+    fields: MultiDict[str | None] = MultiDict()
     for field in data.split("&"):
         if "=" in field:
             key, value = field.split("=", 1)
@@ -149,7 +159,7 @@ def formdecode(data, url=True):
     return fields
 
 
-def parseheader(header):
+def parseheader(header: str) -> tuple[str, dict[str, str]]:
     fields = header.split(";")
     type = fields[0].strip()
     
@@ -170,6 +180,22 @@ def parseheader(header):
 
 
 class HTTPMessage:
+    version: str
+
+    headers: MutableMapping[str, str]
+    body: bytes
+
+    rawform: MutableMapping[str, str | None] | None
+    form: MutableMapping[str, str | None] | None
+    json: Any
+    xml: xml.XMLTree | None
+    files: MutableMapping[str, bytes] | None
+    text: str | None
+
+    boundary: str
+
+    json_options: dict[str, Any]
+
     def __init__(self):
         self.version = "HTTP/1.1"
     
@@ -189,62 +215,64 @@ class HTTPMessage:
             "separators": (",", ":")
         }
     
-    def check_version(self):
+    def check_version(self) -> None:
         if not self.version.startswith("HTTP/"):
             raise HTTPError("HTTP version must start with HTTP/")
         if self.version not in ["HTTP/1.0", "HTTP/1.1"]:
             raise HTTPError("HTTP version not supported")
     
-    def transfer_encodings(self):
+    def transfer_encodings(self) -> list[str]:
         encoding = self.headers.get("Transfer-Encoding", "identity")
         return [enc.strip() for enc in encoding.split(",")]
     
-    def is_chunked(self):
+    def is_chunked(self) -> bool:
         return "chunked" in self.transfer_encodings()
         
-    def parse_body(self):
+    def parse_body(self) -> None:
         type, param = parseheader(self.headers.get("Content-Type", ""))
         
         is_json = type == "application/json" or type.endswith("+json")
         is_xml = type in XML_TYPES or type.endswith("+xml")
-        is_text = type in TEXT_TYPES or type.startswith("text/") or is_json or is_xml
+        is_text = type in TEXT_TYPES or type.startswith("text/")
         
-        if is_text:
+        if is_text or is_json or is_xml:
             try:
                 self.text = self.body.decode(param.get("charset", "UTF-8"))
             except UnicodeDecodeError:
                 raise HTTPError("Failed to decode HTTP body")
         
-        if type == "application/x-www-form-urlencoded":
-            self.form = formdecode(self.text)
-            self.rawform = formdecode(self.text, False)
-        
-        if is_json:
-            try:
-                self.json = json.loads(self.text)
-            except json.JSONDecodeError:
-                logger.warning("Failed to decode JSON body")
-        
-        if is_xml:
-            try:
-                self.xml = xml.parse(self.text)
-            except ValueError as e:
-                logger.warning(f"Failed to decode XML body: {e}")
+            if type == "application/x-www-form-urlencoded":
+                self.form = formdecode(self.text)
+                self.rawform = formdecode(self.text, False)
+            
+            if is_json:
+                try:
+                    self.json = json.loads(self.text)
+                except json.JSONDecodeError:
+                    logger.warning("Failed to decode JSON body")
+            
+            if is_xml:
+                try:
+                    self.xml = xml.parse(self.text)
+                except ValueError as e:
+                    logger.warning(f"Failed to decode XML body: {e}")
         
         if type.startswith("multipart/form-data"):
             if "boundary" not in param:
-                raise HTTPError("multipart/form-data required boundary parameter")
+                raise HTTPError(
+                    "multipart/form-data required boundary parameter"
+                )
             self.boundary = param["boundary"]
             self.files = self.parse_files(self.body)
     
-    def parse_files(self, data):
+    def parse_files(self, data: bytes) -> MultiDict[bytes]:
         split = f"--{self.boundary}".encode()
         parts = data.split(split)
         
         if parts[-1] != b"--\r\n" or parts[0] != b"":
             raise HTTPError("Failed to decode multipart body")
         
-        files = MultiDict()
+        files: MultiDict[bytes] = MultiDict()
         for part in parts[1:-1]:
             if part[:2] != b"\r\n" or part[-2:] != b"\r\n":
                 raise HTTPError("Failed to decode multipart body")
@@ -267,30 +295,36 @@ class HTTPMessage:
                 headers[key] = value
             
             if "Content-Disposition" not in headers:
-                raise HTTPError("Expected Content-Disposition header in multipart data")
+                raise HTTPError(
+                    "Expected Content-Disposition header in multipart data"
+                )
                 
             type, param = parseheader(headers["Content-Disposition"])
             if type != "form-data":
                 raise HTTPError("Expected form-data header in multipart data")
             
             if "name" not in param:
-                raise HTTPError("Expected name parameter in Content-Disposition header")
+                raise HTTPError(
+                    "Expected name parameter in Content-Disposition header"
+                )
             files[param["name"]] = body
                 
         return files
         
-    def encode_body(self):
+    def encode_body(self) -> bytes:
         text = self.text
         body = self.body
         
         if self.rawform is not None:
             if "Content-Type" not in self.headers:
-                self.headers["Content-Type"] = "application/x-www-form-urlencoded"
+                self.headers["Content-Type"] = \
+                    "application/x-www-form-urlencoded"
             text = formencode(self.rawform, False)
         
         elif self.form is not None:
             if "Content-Type" not in self.headers:
-                self.headers["Content-Type"] = "application/x-www-form-urlencoded"
+                self.headers["Content-Type"] = \
+                    "application/x-www-form-urlencoded"
             text = formencode(self.form)
         
         elif self.json is not None:
@@ -313,7 +347,10 @@ class HTTPMessage:
             for name, data in self.files.items():
                 name = name.replace('"', '\\"')
                 body += f"--{self.boundary}\r\n".encode()
-                body += f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
+
+                body += b"Content-Disposition: form-data; "
+                body += f'name="{name}"\r\n\r\n'.encode()
+
                 body += data + b"\r\n"
             body += f"--{self.boundary}--\r\n".encode()
         
@@ -331,15 +368,18 @@ class HTTPMessage:
             return f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n\r\n"
         else:
             if body:
-                self.headers["Content-Length"] = len(body)
+                self.headers["Content-Length"] = str(len(body))
             return body
     
-    def encode_start_line(self):
+    def encode_start_line(self) -> str:
         raise NotImplementedError(
             f"{self.__class__.__name__}.encode_start_line"
         )
+
+    def parse_start_line(self, line: str) -> None:
+        raise NotImplementedError(f"{self.__class__.__name__}.parse_start_line")
     
-    def encode_headers(self):
+    def encode_headers(self) -> bytes:
         self.encode_body()
         
         lines = [self.encode_start_line()]
@@ -349,11 +389,11 @@ class HTTPMessage:
         text = "\r\n".join(lines) + "\r\n\r\n"
         return text.encode()
     
-    def encode(self):
+    def encode(self) -> bytes:
         return self.encode_headers() + self.encode_body()
     
     @classmethod
-    def parse(cls, data, head=False):
+    def parse(cls, data: bytes, head: bool = False) -> Self:
         parser = HTTPParser(cls, head)
         parser.update(data)
         parser.eof()
@@ -365,6 +405,12 @@ class HTTPMessage:
 
 
 class HTTPRequest(HTTPMessage):
+    method: str
+    path: str
+
+    params: MutableMapping[str, str | None] | None
+    continue_thershold: int
+
     def __init__(self):
         super().__init__()
         self.method = "GET"
@@ -373,18 +419,18 @@ class HTTPRequest(HTTPMessage):
         self.params = None
         self.continue_threshold = 1024
     
-    def check_path(self):
+    def check_path(self) -> None:
         if "?" in self.path:
             self.path, params = self.path.split("?", 1)
             self.params = formdecode(params)
         
-    def encode_start_line(self):
+    def encode_start_line(self) -> str:
         path = self.path
         if self.params is not None:
             path += "?" + formencode(self.params)
         return f"{self.method} {path} {self.version}"
     
-    def parse_start_line(self, line):
+    def parse_start_line(self, line: str) -> None:
         fields = line.split(maxsplit=2)
         if len(fields) != 3:
             raise HTTPError("Failed to parse HTTP request start line")
@@ -396,7 +442,7 @@ class HTTPRequest(HTTPMessage):
         self.check_version()
         self.check_path()
         
-    def encode_body(self):
+    def encode_body(self) -> bytes:
         body = super().encode_body()
         if self.continue_threshold is not None:
             if len(body) > self.continue_threshold:
@@ -404,7 +450,7 @@ class HTTPRequest(HTTPMessage):
         return body
     
     @classmethod
-    def build(cls, method, path):
+    def build(cls, method: str, path: str) -> Self:
         params = None
         if "?" in path:
             path, data = path.split("?", 1)
@@ -417,46 +463,55 @@ class HTTPRequest(HTTPMessage):
         return request
     
     @classmethod
-    def head(cls, path):
+    def head(cls, path: str) -> Self:
         return cls.build("HEAD", path)
+    
     @classmethod
-    def get(cls, path):
+    def get(cls, path: str) -> Self:
         return cls.build("GET", path)
+    
     @classmethod
-    def post(cls, path):
+    def post(cls, path: str) -> Self:
         return cls.build("POST", path)
+
     @classmethod
-    def put(cls, path):
+    def put(cls, path: str) -> Self:
         return cls.build("PUT", path)
+    
     @classmethod
-    def patch(cls, path):
+    def patch(cls, path: str) -> Self:
         return cls.build("PATCH", path)
+    
     @classmethod
-    def delete(cls, path):
+    def delete(cls, path: str) -> Self:
         return cls.build("DELETE", path)
 
 
 class HTTPResponse(HTTPMessage):
-    def __init__(self, status_code=500):
+    status_code: int
+    status_name: str
+    upgrade: Callable[[], Awaitable[None]] | None
+
+    def __init__(self, status_code: int = 500):
         super().__init__()
         self.status_code = status_code
         self.status_name = STATUS_NAMES.get(status_code, "Unknown")
         self.upgrade = None
     
-    def success(self):
+    def success(self) -> bool:
         return self.status_code // 100 == 2
         
-    def error(self):
+    def error(self) -> bool:
         return not self.success()
     
-    def raise_if_error(self):
+    def raise_if_error(self) -> None:
         if self.error():
             raise HTTPResponseError(self)
         
-    def encode_start_line(self):
+    def encode_start_line(self) -> str:
         return f"{self.version} {self.status_code} {self.status_name}"
         
-    def parse_start_line(self, line):
+    def parse_start_line(self, line: str) -> None:
         fields = line.split(maxsplit=2)
         if len(fields) not in [2, 3]:
             raise HTTPError("Failed to parse HTTP response start line")
@@ -474,46 +529,55 @@ class HTTPResponse(HTTPMessage):
             self.status_name = fields[2]
         
 
-class HTTPParser:
-    def __init__(self, cls, head):
+class HTTPParser[T: HTTPMessage]:
+    message: T
+    head: bool
+
+    buffer: bytes
+    state: Callable[[], bool] | None
+
+    def __init__(self, cls: type[T], head: bool):
         self.message = cls()
         self.head = head
         
         self.buffer = b""
         self.state = self.state_header
     
-    def complete(self): return self.state is None
-    def header_complete(self): return self.state != self.state_header
+    def complete(self) -> bool:
+        return self.state is None
     
-    def update(self, data):
+    def header_complete(self) -> bool:
+        return self.state != self.state_header
+    
+    def update(self, data: bytes) -> None:
         self.buffer += data
-        while not self.state():
+        while self.state and not self.state():
             pass
 
-    def eof(self):
+    def eof(self) -> None:
         if self.state != self.state_body:
             raise HTTPError("Got unexpected EOF while parsing HTTP message")
         self.finish()
     
-    def finish(self):
+    def finish(self) -> None:
         self.message.parse_body()
         self.state = None
     
-    def is_head(self):
+    def is_head(self) -> bool:
         if self.head: return True
         if isinstance(self.message, HTTPResponse):	
             if self.message.status_code // 100 == 1: return True
             if self.message.status_code in [204, 304]: return True
         return False
     
-    def state_header(self):
+    def state_header(self) -> bool:
         if not b"\r\n\r\n" in self.buffer:
             return True
         
-        header, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
+        headers, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
         
         try:
-            lines = header.decode().split("\r\n")
+            lines = headers.decode().split("\r\n")
         except UnicodeDecodeError:
             raise HTTPError("Failed to decode HTTP header")
             
@@ -547,13 +611,13 @@ class HTTPParser:
         self.finish()
         return True
     
-    def state_chunk_header(self):
+    def state_chunk_header(self) -> bool:
         if not b"\r\n" in self.buffer:
             return True
             
-        line, self.buffer = self.buffer.split(b"\r\n", 1)
+        line_bytes, self.buffer = self.buffer.split(b"\r\n", 1)
         try:
-            line = line.decode()
+            line = line_bytes.decode()
         except UnicodeDecodeError:
             raise HTTPError("Failed to decode chunk length")
 
@@ -565,7 +629,7 @@ class HTTPParser:
         self.state = self.state_chunk_body
         return False
         
-    def state_chunk_body(self):
+    def state_chunk_body(self) -> bool:
         if len(self.buffer) < self.chunk_length + 2:
             return True
             
@@ -583,7 +647,7 @@ class HTTPParser:
         self.state = self.state_chunk_header
         return False
         
-    def state_fixed_body(self):
+    def state_fixed_body(self) -> bool:
         length = int(self.message.headers["Content-Length"])
         if len(self.buffer) < length:
             return True
@@ -593,28 +657,35 @@ class HTTPParser:
         self.finish()
         return True
     
-    def state_body(self):
+    def state_body(self) -> bool:
         self.message.body += self.buffer
         self.buffer = b""
         return True
 
 
 class HTTPClient:
-    def __init__(self, sock):
+    sock: tls.TLSClient
+    buffer: bytes
+
+    def __init__(self, sock: tls.TLSClient):
         self.sock = sock
         self.buffer = b""
     
-    async def send(self, data):
+    async def send(self, data: bytes) -> None:
         await self.sock.send(data)
     
-    async def recv(self):
+    async def recv(self) -> bytes:
         if self.buffer:
             buffer = self.buffer
             self.buffer = b""
             return buffer
         return await self.sock.recv()
     
-    async def request(self, req, *, headerfunc=None, writefunc=None):
+    async def request(
+        self, req: HTTPRequest, *,
+        headerfunc: Callable[[HTTPResponse], Awaitable[None]] | None = None,
+        writefunc: Callable[[bytes], Awaitable[None]] | None = None
+    ) -> HTTPResponse:
         logger.debug("Sending HTTP request headers")
         await self.send(req.encode_headers())
         
@@ -629,10 +700,16 @@ class HTTPClient:
             logger.debug("Sending HTTP request body")
             await self.send(req.encode_body())
         
-        response = await self.receive_response(req.method == "HEAD", headerfunc, writefunc)
+        response = await self.receive_response(
+            req.method == "HEAD", headerfunc, writefunc
+        )
         return response
             
-    async def receive_response(self, head, headerfunc=None, writefunc=None):
+    async def receive_response(
+        self, head: bool,
+        headerfunc: Callable[[HTTPResponse], Awaitable[None]] | None = None,
+        writefunc: Callable[[bytes], Awaitable[None]] | None = None
+    ) -> HTTPResponse:
         parser = HTTPParser(HTTPResponse, head)
         
         while not parser.header_complete():
@@ -659,23 +736,28 @@ class HTTPClient:
         self.buffer += parser.buffer
         return parser.message
     
-    async def close(self):
+    async def close(self) -> None:
         await self.sock.close()
     
-    def local_address(self):
+    def local_address(self) -> tuple[str, int]:
         return self.sock.local_address()
-    def remote_address(self):
+    
+    def remote_address(self) -> tuple[str, int]:
         return self.sock.remote_address()
-    def remote_certificate(self):
+    
+    def remote_certificate(self) -> tls.TLSCertificate | None:
         return self.sock.remote_certificate()
         
         
 class HTTPServerClient:
-    def __init__(self, handler, client):
+    handler: HTTPRequestCallback
+    client: HTTPClient
+
+    def __init__(self, handler: HTTPRequestCallback, client: HTTPClient):
         self.handler = handler
         self.client = client
     
-    async def process(self):
+    async def process(self) -> None:
         try:
             parser = HTTPParser(HTTPRequest, False)
             while not parser.header_complete():
@@ -699,8 +781,10 @@ class HTTPServerClient:
         except Exception:
             logger.exception("Failed to process HTTP request")
     
-    async def handle_request(self, request):
-        logger.info("Received HTTP request: %s %s", request.method, request.path)
+    async def handle_request(self, request: HTTPRequest) -> HTTPResponse:
+        logger.info(
+            "Received HTTP request: %s %s", request.method, request.path
+        )
         
         try:
             response = await self.handler(self.client, request)
@@ -715,7 +799,10 @@ class HTTPServerClient:
         
         
 class HTTPRoute:
-    def __init__(self, router, path):
+    router: "HTTPRouter"
+    path: str
+
+    def __init__(self, router: "HTTPRouter", path: str):
         self.router = router
         self.path = path
     
@@ -725,22 +812,28 @@ class HTTPRoute:
         
         
 class HTTPRouter:
+    routes: dict[str, HTTPRequestCallback]
+
     def __init__(self):
         self.routes = {}
 
-    def route(self, path, handler):
+    def route(self, path: str, handler: HTTPRequestCallback) -> HTTPRoute:
         if path in self.routes:
             raise ValueError("Path is already routed")
         
         self.routes[path] = handler
         return HTTPRoute(self, path)
     
-    def remove(self, path):
+    def remove(self, path: str) -> None:
         del self.routes[path]
     
-    async def handle(self, client, request):
+    async def handle(
+        self, client: HTTPClient, request: HTTPRequest
+    ) -> HTTPResponse:
         if request.path not in self.routes:
-            logger.warning("HTTP router received unmapped request: %s", request.path)
+            logger.warning(
+                "HTTP router received unmapped request: %s", request.path
+            )
             return HTTPResponse(404)
         
         handler = self.routes[request.path]
@@ -748,7 +841,9 @@ class HTTPRouter:
         
 
 @contextlib.asynccontextmanager
-async def connect(url, context=None):
+async def connect(
+    url: str, context: tls.TLSContext | None = None
+) -> AsyncGenerator[HTTPClient]:
     scheme, host, port, path = util.parse_url(url)
     
     if scheme == "http":
@@ -769,19 +864,22 @@ async def connect(url, context=None):
     async with tls.connect(host, port, context) as client:
         yield HTTPClient(client)
 
-async def request(url, req, context=None, **kwargs):
+async def request(
+    url: str, req: HTTPRequest, context: tls.TLSContext | None = None, **kwargs
+) -> HTTPResponse:
     logger.info("Performing HTTP request: %s %s", req.method, req.path)
     async with connect(url, context) as client:
         response = await client.request(req, **kwargs)
     logger.info("Received HTTP response: %i", response.status_code)
     return response
 
+
 REQUEST_ARGS = [
     "headers", "body", "text", "files", "boundary", "form",
     "rawform", "json", "xml", "params", "continue_threshold"
 ]
 
-async def call(url, method, **kwargs):
+async def call(url: str, method: str, **kwargs) -> HTTPResponse:
     scheme, host, port, path = util.parse_url(url)
     if path is None:
         path = "/"
@@ -798,15 +896,32 @@ async def call(url, method, **kwargs):
     url = util.make_url(scheme, host, port, None)
     return await request(url, req, **kwargs)
 
-async def head(url, **kwargs): return await call(url, "HEAD", **kwargs)
-async def get(url, **kwargs): return await call(url, "GET", **kwargs)
-async def post(url, **kwargs): return await call(url, "POST", **kwargs)
-async def put(url, **kwargs): return await call(url, "PUT", **kwargs)
-async def patch(url, **kwargs): return await call(url, "PATCH", **kwargs)
-async def delete(url, **kwargs): return await call(url, "DELETE", **kwargs)
+
+async def head(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "HEAD", **kwargs)
+
+async def get(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "GET", **kwargs)
+
+async def post(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "POST", **kwargs)
+
+async def put(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "PUT", **kwargs)
+
+async def patch(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "PATCH", **kwargs)
+
+async def delete(url: str, **kwargs) -> HTTPResponse:
+    return await call(url, "DELETE", **kwargs)
+
+
 
 @contextlib.asynccontextmanager
-async def serve(handler, host="", port=0, context=None):
+async def serve(
+    handler: HTTPRequestCallback, host: str = "", port: int = 0,
+    context: tls.TLSContext | None = None
+) -> AsyncGenerator[None]:
     async def handle(client):
         host, port = client.remote_address()
         logger.debug("New HTTP connection: %s:%i", host, port)
@@ -820,7 +935,9 @@ async def serve(handler, host="", port=0, context=None):
     logger.info("HTTP server is closed")
 
 @contextlib.asynccontextmanager
-async def serve_router(host="", port=0, context=None):
+async def serve_router(
+    host: str = "", port: int = 0, context: tls.TLSContext | None = None
+) -> AsyncGenerator[HTTPRouter]:
     router = HTTPRouter()
     async with serve(router.handle, host, port, context):
         yield router
