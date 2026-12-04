@@ -3,7 +3,7 @@ from OpenSSL import crypto
 
 from anynet import util
 from cryptography.hazmat.primitives.asymmetric import rsa
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, AsyncGenerator, Awaitable, Callable
 
 import anyio
 import anyio.abc
@@ -288,13 +288,14 @@ class TLSClient:
 @contextlib.asynccontextmanager
 async def connect(
     host: str, port: int, context: TLSContext | None = None
-) -> AsyncIterator[TLSClient]:
+) -> AsyncGenerator[TLSClient]:
     logger.debug("Connecting TCP/TLS client to %s:%s", host, port)
 
     if context:
         ssl_context = context.get(False)
         async with await anyio.connect_tcp(
-            host, port, ssl_context=ssl_context, tls_standard_compatible=False
+            host, port, ssl_context=ssl_context, tls_standard_compatible=False,
+            tls_hostname = host
         ) as stream:
             yield TLSClient(stream)
     
@@ -306,7 +307,7 @@ async def connect(
 @contextlib.asynccontextmanager
 async def create_listener(
     host: str, port: int, context: TLSContext | None
-) -> AsyncIterator[anyio.abc.Listener[anyio.abc.ByteStream]]:
+) -> AsyncGenerator[anyio.abc.Listener[anyio.abc.ByteStream]]:
     listener = await anyio.create_tcp_listener(local_host=host, local_port=port)
     async with listener:
         if context:
@@ -322,7 +323,7 @@ async def create_listener(
 async def serve(
     handler: Callable[[TLSClient], Awaitable[None]], host: str = "",
     port: int = 0, context: TLSContext | None = None
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     async def handle(stream: anyio.abc.ByteStream) -> None:
         with util.catch():
             if context:

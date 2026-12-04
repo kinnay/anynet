@@ -1,6 +1,6 @@
 
 from anynet import util
-from typing import Any, AsyncIterator, Callable
+from typing import AsyncGenerator, Callable
 
 import anyio
 import anyio.abc
@@ -71,7 +71,7 @@ class Scheduler:
 
 
 @contextlib.asynccontextmanager
-async def create() -> AsyncIterator[Scheduler]:
+async def create() -> AsyncGenerator[Scheduler]:
     async with util.create_task_group() as group:
         scheduler = Scheduler(group)
         scheduler.start()

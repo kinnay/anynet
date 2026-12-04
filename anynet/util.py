@@ -1,5 +1,5 @@
 
-from typing import AsyncIterator, Iterator
+from typing import AsyncGenerator, Generator
 
 import anyio
 import anyio.abc
@@ -79,14 +79,14 @@ def make_url(
     return url
 
 @contextlib.contextmanager
-def catch() -> Iterator[None]:
+def catch() -> Generator[None]:
     try:
         yield
     except Exception as e:
         logger.warning("An exception has occurred: %s" %e)
 
 @contextlib.asynccontextmanager
-async def create_task_group() -> AsyncIterator[anyio.abc.TaskGroup]:
+async def create_task_group() -> AsyncGenerator[anyio.abc.TaskGroup]:
     async with anyio.create_task_group() as group:
         yield group
         group.cancel_scope.cancel()

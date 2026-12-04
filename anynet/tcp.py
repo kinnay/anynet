@@ -1,6 +1,6 @@
 
 from anynet import util
-from typing import AsyncIterator, Awaitable, Callable
+from typing import AsyncGenerator, Awaitable, Callable
 
 import anyio
 import anyio.abc
@@ -42,7 +42,7 @@ class TCPClient:
 
 
 @contextlib.asynccontextmanager
-async def connect(host: str, port: int) -> AsyncIterator[TCPClient]:
+async def connect(host: str, port: int) -> AsyncGenerator[TCPClient]:
     logger.debug("Connecting TCP client to %s:%i", host, port)
     async with await anyio.connect_tcp(host, port) as stream:
         yield TCPClient(stream)
@@ -51,7 +51,7 @@ async def connect(host: str, port: int) -> AsyncIterator[TCPClient]:
 async def serve(
     handler: Callable[[TCPClient], Awaitable[None]], host: str = "",
     port: int = 0
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     async def handle(stream) -> None:
         async with stream:
             with util.catch():

@@ -1,6 +1,6 @@
 
 from anynet import util
-from typing import AsyncIterator
+from typing import AsyncGenerator
 
 import anyio
 import anyio.abc
@@ -70,7 +70,7 @@ class UDPClient:
 @contextlib.asynccontextmanager
 async def bind(
     host: str = "", port: int = 0, *, broadcast: bool = False
-) -> AsyncIterator[UDPSocket]:
+) -> AsyncGenerator[UDPSocket]:
     if not host:
         host = util.local_address()
     
@@ -84,7 +84,7 @@ async def bind(
         yield UDPSocket(sock)
 
 @contextlib.asynccontextmanager
-async def connect(host: str, port: int) -> AsyncIterator[UDPClient]:
+async def connect(host: str, port: int) -> AsyncGenerator[UDPClient]:
     logger.debug("Connecting UDP client to %s:%i", host, port)
     
     sock = await anyio.create_connected_udp_socket(host, port)
