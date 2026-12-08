@@ -70,7 +70,7 @@ class UDPClient:
 @contextlib.asynccontextmanager
 async def bind(
     host: str = "", port: int = 0, *, broadcast: bool = False
-) -> AsyncGenerator[UDPSocket, None, None]:
+) -> AsyncGenerator[UDPSocket, None]:
     if not host:
         host = util.local_address()
     

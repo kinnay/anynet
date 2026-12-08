@@ -843,7 +843,7 @@ class HTTPRouter:
 @contextlib.asynccontextmanager
 async def connect(
     url: str, context: tls.TLSContext | None = None
-) -> AsyncGenerator[HTTPClient, None, None]:
+) -> AsyncGenerator[HTTPClient, None]:
     scheme, host, port, path = util.parse_url(url)
     
     if scheme == "http":

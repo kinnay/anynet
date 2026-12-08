@@ -325,7 +325,7 @@ async def create_listener(
 async def serve(
     handler: Callable[[TLSClient], Awaitable[None]], host: str = "",
     port: int = 0, context: TLSContext | None = None
-) -> AsyncGenerator[None, None, None]:
+) -> AsyncGenerator[None, None]:
     async def handle(stream: anyio.abc.ByteStream) -> None:
         with util.catch():
             if context:
