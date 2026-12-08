@@ -73,7 +73,7 @@ class Scheduler:
 
 
 @contextlib.asynccontextmanager
-async def create() -> AsyncGenerator[Scheduler]:
+async def create() -> AsyncGenerator[Scheduler, None, None]:
     async with util.create_task_group() as group:
         scheduler = Scheduler(group)
         scheduler.start()

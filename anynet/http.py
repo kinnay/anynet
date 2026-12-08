@@ -843,7 +843,7 @@ class HTTPRouter:
 @contextlib.asynccontextmanager
 async def connect(
     url: str, context: tls.TLSContext | None = None
-) -> AsyncGenerator[HTTPClient]:
+) -> AsyncGenerator[HTTPClient, None, None]:
     scheme, host, port, path = util.parse_url(url)
     
     if scheme == "http":
@@ -921,7 +921,7 @@ async def delete(url: str, **kwargs) -> HTTPResponse:
 async def serve(
     handler: HTTPRequestCallback, host: str = "", port: int = 0,
     context: tls.TLSContext | None = None
-) -> AsyncGenerator[None]:
+) -> AsyncGenerator[None, None, None]:
     async def handle(client):
         host, port = client.remote_address()
         logger.debug("New HTTP connection: %s:%i", host, port)
@@ -937,7 +937,7 @@ async def serve(
 @contextlib.asynccontextmanager
 async def serve_router(
     host: str = "", port: int = 0, context: tls.TLSContext | None = None
-) -> AsyncGenerator[HTTPRouter]:
+) -> AsyncGenerator[HTTPRouter, None, None]:
     router = HTTPRouter()
     async with serve(router.handle, host, port, context):
         yield router

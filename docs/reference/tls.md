@@ -47,7 +47,7 @@ This class represents a subject or issuer name. There are two ways to access its
 | `E` | `email_address` |
 
 ## TLSCertificate
-This class should not be instantiated directly. Instead, one of the static methods should be used.
+This class should not be instantiated directly. Instead, one of the class methods should be used.
 
 <code>**subject**: [X509Name](#x509name) = [X509Name](#x509name)()</code><br>
 <span class="docs">The subject name.</span>
@@ -77,7 +77,7 @@ This class should not be instantiated directly. Instead, one of the static metho
 <span class="docs">Generates a certificate with the given private key. Subject and issuer name must be filled in manually, and the certificate must be signed with the `sign` method.</span>
 
 ## TLSPrivateKey
-This class should not be instantiated directly. Instead, one of the static methods should be used.
+This class should not be instantiated directly. Instead, one of the class methods should be used.
 
 <code>**def save**(filename: str, format: int) -> None</code><br>
 <span class="docs">Saves the private key in the given `format`, which should be either [`TYPE_DER`](#global-constants) or [`TYPE_PEM`](#global-constants).

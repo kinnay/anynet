@@ -290,7 +290,7 @@ class TLSClient:
 @contextlib.asynccontextmanager
 async def connect(
     host: str, port: int, context: TLSContext | None = None
-) -> AsyncGenerator[TLSClient]:
+) -> AsyncGenerator[TLSClient, None, None]:
     logger.debug("Connecting TCP/TLS client to %s:%s", host, port)
 
     if context:
@@ -309,7 +309,7 @@ async def connect(
 @contextlib.asynccontextmanager
 async def create_listener(
     host: str, port: int, context: TLSContext | None
-) -> AsyncGenerator[anyio.abc.Listener[anyio.abc.ByteStream]]:
+) -> AsyncGenerator[anyio.abc.Listener[anyio.abc.ByteStream], None, None]:
     listener = await anyio.create_tcp_listener(local_host=host, local_port=port)
     async with listener:
         if context:
@@ -325,7 +325,7 @@ async def create_listener(
 async def serve(
     handler: Callable[[TLSClient], Awaitable[None]], host: str = "",
     port: int = 0, context: TLSContext | None = None
-) -> AsyncGenerator[None]:
+) -> AsyncGenerator[None, None, None]:
     async def handle(stream: anyio.abc.ByteStream) -> None:
         with util.catch():
             if context:

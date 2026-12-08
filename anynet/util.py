@@ -34,7 +34,8 @@ def ip_to_hex(ip: str) -> int:
 
 def ip_from_hex(value: int) -> str:
     return socket.inet_ntoa(struct.pack(">I", value))
-    
+
+
 def local_address() -> str:
     interface = netifaces.gateways()["default"][netifaces.AF_INET][1]
     addresses = netifaces.ifaddresses(interface)[netifaces.AF_INET][0]
@@ -44,6 +45,7 @@ def broadcast_address() -> str:
     interface = netifaces.gateways()["default"][netifaces.AF_INET][1]
     addresses = netifaces.ifaddresses(interface)[netifaces.AF_INET][0]
     return addresses["broadcast"]
+
 
 def parse_url(url: str) -> tuple[str | None, str, int | None, str | None]:
     scheme = None
@@ -78,15 +80,19 @@ def make_url(
         url += path
     return url
 
+
 @contextlib.contextmanager
-def catch() -> Generator[None]:
+def catch() -> Generator[None, None, None]:
     try:
         yield
     except Exception as e:
         logger.warning(f"An exception has occurred: {e}")
 
+
 @contextlib.asynccontextmanager
-async def create_task_group() -> AsyncGenerator[anyio.abc.TaskGroup]:
+async def create_task_group() -> \
+    AsyncGenerator[anyio.abc.TaskGroup, None, None]:
+
     async with anyio.create_task_group() as group:
         yield group
         group.cancel_scope.cancel()

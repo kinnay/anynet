@@ -33,6 +33,10 @@ class Queue[T]:
 
 
 def create[T](size: int | float = math.inf) -> Queue[T]:
+    """
+    Creates a queue. If the queue is wrapped in an async with statement it is
+    closed automatically.
+    """
     send, recv = anyio.create_memory_object_stream(size)
     stream = anyio.streams.stapled.StapledObjectStream(send, recv)
     return Queue[T](stream)
