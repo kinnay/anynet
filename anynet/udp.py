@@ -86,7 +86,7 @@ async def bind(
 @contextlib.asynccontextmanager
 async def connect(
     host: str, port: int
-) -> AsyncGenerator[UDPClient, None, None]:
+) -> AsyncGenerator[UDPClient, None]:
     logger.debug("Connecting UDP client to %s:%i", host, port)
     
     sock = await anyio.create_connected_udp_socket(host, port)

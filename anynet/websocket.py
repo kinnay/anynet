@@ -367,7 +367,7 @@ class WebSocketClient:
 async def connect(
     url: str, context: tls.TLSContext | None = None, *,
     protocols: list[str] | None = None, disconnect_timeout: float | None = None
-) -> AsyncGenerator[WebSocketClient, None, None]:
+) -> AsyncGenerator[WebSocketClient, None]:
     logger.debug("Connecting WS client to %s", url)
     
     scheme, host, port, path = util.parse_url(url)
@@ -401,7 +401,7 @@ async def route(
     path: str, *,
     protocol: str | None = None,
     disconnect_timeout: float | None = None
-) -> AsyncGenerator[None, None, None]:
+) -> AsyncGenerator[None, None]:
     async def process(http_client: http.HTTPClient) -> None:
         async with util.create_task_group() as group:
             async with WebSocketClient(http_client, group) as ws_client:

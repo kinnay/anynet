@@ -91,7 +91,7 @@ def catch() -> Generator[None, None, None]:
 
 @contextlib.asynccontextmanager
 async def create_task_group() -> \
-    AsyncGenerator[anyio.abc.TaskGroup, None, None]:
+    AsyncGenerator[anyio.abc.TaskGroup, None]:
 
     async with anyio.create_task_group() as group:
         yield group
